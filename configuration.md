@@ -137,6 +137,7 @@ Common API key variable names:
 | Aliyun DashScope | `DASHSCOPE_API_KEY` |
 | Doubao | `DOUBAO_API_KEY` |
 | DeepSeek | `DEEPSEEK_API_KEY` |
+| Tencent CloudBase Bridge | `CLOUDBASE_API_KEY` |
 
 **Anthropic Claude**:
 
@@ -251,6 +252,25 @@ request:
 ```
 
 Use the [DashScope compatible-mode](https://help.aliyun.com/zh/dashscope/developer-reference/use-dashscope-by-calling-openai-api) endpoint. Set `DASHSCOPE_API_KEY` in your `.env`. Optional: set `base_url` to override the default `https://dashscope.aliyuncs.com/compatible-mode/v1`.
+
+**Tencent CloudBase Bridge** (native `aiProxy` function):
+
+```json
+{
+  "ai": {
+    "provider": "cloudbase",
+    "model": "hy4-flash",
+    "api_key_env": "CLOUDBASE_API_KEY",
+    "throttle_sec": 0
+  }
+}
+```
+
+Set both `CLOUDBASE_API_KEY` and `CLOUDBASE_ENV_ID` in `.env`. Horizon calls
+`https://<env-id>.api.tcloudbasegateway.com/v1/functions/aiProxy` directly
+using the native `action=chat` request shape. Optional variables:
+`CLOUDBASE_FUNCTION_NAME` (default `aiProxy`) and `CLOUDBASE_REGION`
+(`cn` or `intl`, default `cn`). No `base_url` is needed.
 
 **Ollama**:
 
