@@ -14,3 +14,6 @@ def configure_logging(console: Console, level: int | str = logging.WARNING) -> N
         handlers=[RichHandler(console=console, show_path=False)],
         force=True,
     )
+    # httpx logs full request URLs at INFO; webhook URLs can embed bot tokens.
+    for noisy_logger in ("httpx", "httpcore"):
+        logging.getLogger(noisy_logger).setLevel(logging.WARNING)
