@@ -4,6 +4,7 @@ import os
 import re
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
+import httpx
 from openai import AsyncAzureOpenAI, AsyncOpenAI
 from anthropic import AsyncAnthropic
 from google import genai
@@ -36,7 +37,13 @@ _DEFAULT_API_KEY_ENVS = {
     AIProvider.DOUBAO: "DOUBAO_API_KEY",
     AIProvider.MINIMAX: "MINIMAX_API_KEY",
     AIProvider.DEEPSEEK: "DEEPSEEK_API_KEY",
+    AIProvider.CLOUDBASE: "CLOUDBASE_API_KEY",
 }
+
+_CLOUDBASE_ENV_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$")
+_CLOUDBASE_FUNCTION_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,58}[A-Za-z0-9]$")
+_CLOUDBASE_DEFAULT_FUNCTION = "aiProxy"
+_CLOUDBASE_DEFAULT_REGION = "cn"
 
 
 def _resolve_api_key(config: AIConfig, *, fallback: Optional[str] = None) -> str:
@@ -87,6 +94,62 @@ def _normalize_ollama_base_url(base_url: str) -> str:
     if normalized.endswith("/v1"):
         return normalized
     return f"{normalized}/v1"
+
+
+def _cloudbase_endpoint() -> str:
+    """Build the native CloudBase function URL from environment settings."""
+    env_id = os.getenv("CLOUDBASE_ENV_ID", "").strip()
+    if not _CLOUDBASE_ENV_ID_RE.fullmatch(env_id):
+        raise ValueError("Missing or invalid CLOUDBASE_ENV_ID")
+
+    function_name = (
+        os.getenv("CLOUDBASE_FUNCTION_NAME", "").strip()
+        or _CLOUDBASE_DEFAULT_FUNCTION
+    )
+    if not _CLOUDBASE_FUNCTION_RE.fullmatch(function_name):
+        raise ValueError("Invalid CLOUDBASE_FUNCTION_NAME")
+
+    region = (
+        os.getenv("CLOUDBASE_REGION", "").strip().lower()
+        or _CLOUDBASE_DEFAULT_REGION
+    )
+    if region == "cn":
+        suffix = ".api.tcloudbasegateway.com"
+    elif region == "intl":
+        suffix = ".api.intl.tcloudbasegateway.com"
+    else:
+        raise ValueError("CLOUDBASE_REGION must be cn or intl")
+
+    return f"https://{env_id}{suffix}/v1/functions/{function_name}"
+
+
+def _redact_secret(value: str, secret: str) -> str:
+    return value.replace(secret, "<redacted>") if secret else value
+
+
+def _cloudbase_error_text(payload: Dict[str, Any], api_key: str) -> str:
+    error = payload.get("error")
+    code = ""
+    message = ""
+    if isinstance(error, dict):
+        code = str(error.get("code", "")).strip()
+        message = str(error.get("message", "")).strip()
+    elif error:
+        message = str(error).strip()
+    detail = f"{code}: {message}" if code and message else (code or message)
+    return _redact_secret(detail, api_key)[:400]
+
+
+def _cloudbase_http_error_detail(response: httpx.Response, api_key: str) -> str:
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    if isinstance(payload, dict):
+        detail = _cloudbase_error_text(payload, api_key)
+        if detail:
+            return detail
+    return _redact_secret(response.text.strip(), api_key)[:400]
 
 
 class AIClient(ABC):
@@ -345,6 +408,113 @@ class OpenAIClient(AIClient):
         return "max_tokens" in lowered and "max_completion_tokens" in lowered
 
 
+class CloudBaseClient(AIClient):
+    """Client for Tencent CloudBase Bridge's native chat action."""
+
+    def __init__(
+        self,
+        config: AIConfig,
+        http_client: Optional[httpx.AsyncClient] = None,
+    ):
+        self.config = config
+        self.provider = config.provider.value
+        self.model = config.model
+        self.temperature = config.temperature
+        self.max_tokens = config.max_tokens
+        self._api_key = _resolve_api_key(config)
+        self.endpoint = _cloudbase_endpoint()
+        self.client = http_client or httpx.AsyncClient(
+            timeout=httpx.Timeout(180.0, connect=15.0)
+        )
+
+    async def complete(
+        self,
+        system: str,
+        user: str,
+        temperature: Optional[float] = None,
+        max_tokens: Optional[int] = None,
+    ) -> str:
+        """Generate a completion through the CloudBase aiProxy function."""
+        temperature = self.temperature if temperature is None else temperature
+        max_tokens = self.max_tokens if max_tokens is None else max_tokens
+
+        payload = {
+            "action": "chat",
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            # Keep the full budget for visible output instead of hidden reasoning.
+            "reasoning_effort": "none",
+            "temperature": temperature,
+            "maxTokens": max_tokens,
+        }
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": f"Bearer {self._api_key}",
+        }
+
+        try:
+            response = await self.client.post(
+                self.endpoint,
+                headers=headers,
+                json=payload,
+            )
+        except httpx.HTTPError as exc:
+            raise RuntimeError(
+                f"CloudBase service unavailable ({type(exc).__name__})"
+            ) from None
+
+        if response.is_error:
+            detail = _cloudbase_http_error_detail(response, self._api_key)
+            message = f"CloudBase HTTP {response.status_code}"
+            if detail:
+                message += f": {detail}"
+            raise RuntimeError(message)
+
+        try:
+            data = response.json()
+        except ValueError:
+            raise RuntimeError("CloudBase returned a non-JSON response") from None
+        if not isinstance(data, dict):
+            raise RuntimeError("CloudBase returned a non-object response")
+
+        error_text = _cloudbase_error_text(data, self._api_key)
+        if error_text:
+            raise RuntimeError(f"CloudBase: {error_text}")
+
+        choices = data.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise RuntimeError("CloudBase returned an empty response")
+        first = choices[0] if isinstance(choices[0], dict) else {}
+        message = first.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, list):
+            content = "\n".join(
+                str(block.get("text", ""))
+                for block in content
+                if isinstance(block, dict) and block.get("text")
+            )
+        if not isinstance(content, str) or not content.strip():
+            suffix = (
+                " (finish_reason=length)"
+                if first.get("finish_reason") == "length"
+                else ""
+            )
+            raise RuntimeError(f"CloudBase returned an empty response{suffix}")
+
+        usage = data.get("usage")
+        if isinstance(usage, dict):
+            record_usage(
+                "cloudbase",
+                input_tokens=int(usage.get("prompt_tokens") or 0),
+                output_tokens=int(usage.get("completion_tokens") or 0),
+            )
+        return content
+
+
 class AzureOpenAIClient(AIClient):
     """Client for Azure OpenAI deployments.
 
@@ -550,6 +720,8 @@ def _create_single_client(config: AIConfig) -> AIClient:
         return AzureOpenAIClient(config)
     elif config.provider == AIProvider.GEMINI:
         return GeminiClient(config)
+    elif config.provider == AIProvider.CLOUDBASE:
+        return CloudBaseClient(config)
     elif config.provider in {
         AIProvider.OPENAI,
         AIProvider.ALI,

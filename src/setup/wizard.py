@@ -90,6 +90,12 @@ def configure_ai() -> Optional[AIConfig]:
             default="",
             console=console,
         )
+    elif provider_enum == AIProvider.CLOUDBASE:
+        base_url = ""
+        console.print(
+            "[dim]CloudBase endpoint uses CLOUDBASE_ENV_ID "
+            "(optional CLOUDBASE_FUNCTION_NAME / CLOUDBASE_REGION).[/dim]"
+        )
     else:
         base_url = Prompt.ask(
             "Base URL (leave empty for default)", default="", console=console
@@ -131,6 +137,12 @@ def configure_ai() -> Optional[AIConfig]:
 def _ai_recommendations_available(ai_config: AIConfig) -> bool:
     if ai_config.provider == AIProvider.OLLAMA:
         return True
+    if ai_config.provider == AIProvider.CLOUDBASE:
+        return bool(
+            ai_config.api_key_env
+            and os.getenv(ai_config.api_key_env)
+            and os.getenv("CLOUDBASE_ENV_ID")
+        )
     return bool(ai_config.api_key_env and os.getenv(ai_config.api_key_env))
 
 

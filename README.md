@@ -260,6 +260,29 @@ For Gemini, use `GOOGLE_API_KEY`:
 }
 ```
 
+For Tencent CloudBase Bridge, use the native `cloudbase` provider and set
+`CLOUDBASE_API_KEY` plus `CLOUDBASE_ENV_ID` in `.env`:
+
+```bash
+CLOUDBASE_ENV_ID=your-cloudbase-env-id
+CLOUDBASE_API_KEY=your-cloudbase-api-key
+```
+
+```jsonc
+{
+  "ai": {
+    "provider": "cloudbase",
+    "model": "hy4-flash",
+    "api_key_env": "CLOUDBASE_API_KEY"
+  }
+}
+```
+
+Optional environment variables are `CLOUDBASE_FUNCTION_NAME` (default
+`aiProxy`) and `CLOUDBASE_REGION` (`cn` or `intl`, default `cn`). This provider
+calls the CloudBase function directly and does not require the retired MaaS
+endpoint or a home relay.
+
 Any string value in `data/config.json` can reference environment variables with `${VAR_NAME}`. This is useful for values such as `ai.base_url`, private RSS feed URLs, webhook endpoints, or custom header templates.
 
 For the full reference, see the [Configuration Guide](docs/configuration.md).

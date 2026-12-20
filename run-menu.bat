@@ -9,7 +9,7 @@ echo ============================================================
 echo.
 echo   [1] Local Ollama   (free / slow, qwen3.6:35b-a3b)
 echo   [2] Local Strata   (free / fast, start 8080 first)
-echo   [3] Cloud MaaS     (fastest / pay-per-use, recommended)
+echo   [3] CloudBase      (hy4-flash / aiProxy, recommended)
 echo   [4] Open briefing folder
 echo   [0] Exit
 echo.

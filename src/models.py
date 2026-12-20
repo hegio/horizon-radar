@@ -129,6 +129,7 @@ class AIProvider(str, Enum):
     DOUBAO = "doubao"
     MINIMAX = "minimax"
     DEEPSEEK = "deepseek"
+    CLOUDBASE = "cloudbase"
     OLLAMA = "ollama"
 
 
@@ -175,6 +176,11 @@ AI_PROVIDER_DEFAULTS = {
         "model": "deepseek-chat",
         "api_key_env": "DEEPSEEK_API_KEY",
         "base_url": "https://api.deepseek.com",
+    },
+    AIProvider.CLOUDBASE: {
+        "model": "hy4-flash",
+        "api_key_env": "CLOUDBASE_API_KEY",
+        "base_url": None,
     },
     AIProvider.OLLAMA: {
         "model": "llama3.1",

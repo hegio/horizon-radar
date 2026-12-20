@@ -1,9 +1,8 @@
 {
   "ai": {
-    "provider": "openai",
-    "model": "atria-dawn-preview",
-    "api_key_env": "MAAS_API_KEY",
-    "base_url": "https://maas-api.antdigital.com/v1",
+    "provider": "cloudbase",
+    "model": "hy4-flash",
+    "api_key_env": "CLOUDBASE_API_KEY",
     "languages": [
       "zh"
     ],

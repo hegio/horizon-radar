@@ -4,8 +4,8 @@ setlocal
 cd /d D:\AI\Horizon
 
 echo ============================================================
-echo   Horizon News Radar  --  CLOUD mode (MaaS)
-echo   Model: atria-dawn-preview    Cost: pay-per-use    Speed: fastest
+echo   Horizon News Radar  --  CLOUD mode (CloudBase Bridge)
+echo   Model: hy4-flash    Channel: aiProxy    Speed: fastest
 echo ============================================================
 echo.
 
