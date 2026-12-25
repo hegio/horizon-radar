@@ -1,7 +1,7 @@
 {
   "ai": {
     "provider": "cloudbase",
-    "model": "hy4-flash",
+    "model": "hy3",
     "api_key_env": "CLOUDBASE_API_KEY",
     "languages": [
       "zh"
